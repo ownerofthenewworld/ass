@@ -1,0 +1,596 @@
+local Players = game:GetService("Players")
+local HttpService = game:GetService("HttpService")
+local TeleportService = game:GetService("TeleportService")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+ 
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+ 
+local GAME_ID = 14508346099 -- Steal a Brainrot game ID
+local API_BASE = "https://games.roblox.com/v1/games/"
+local PLAYERS_API = "https://www.roblox.com/games/getgameinstancesjson?placeId="
+ 
+local logs = {}
+local selectedServerId = nil
+local currentTab = "servers"
+local brainrotTargets = {}
+local isSpamming = false
+local spamConnection = nil
+ 
+-- Screen GUI
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "BrainrotHunter"
+screenGui.ResetOnSpawn = false
+screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+screenGui.Parent = playerGui
+ 
+-- Main Frame
+local mainFrame = Instance.new("Frame", screenGui)
+mainFrame.Size = UDim2.new(0, 550, 0, 600)
+mainFrame.Position = UDim2.new(0.5, -275, 0.5, -300)
+mainFrame.BackgroundColor3 = Color3.fromRGB(20, 20, 30)
+mainFrame.BorderSizePixel = 0
+Instance.new("UICorner", mainFrame).CornerRadius = UDim.new(0, 10)
+ 
+-- Title Bar
+local titleBar = Instance.new("Frame", mainFrame)
+titleBar.Size = UDim2.new(1, 0, 0, 40)
+titleBar.BackgroundColor3 = Color3.fromRGB(35, 35, 50)
+titleBar.BorderSizePixel = 0
+Instance.new("UICorner", titleBar).CornerRadius = UDim.new(0, 10)
+ 
+local titleLabel = Instance.new("TextLabel", titleBar)
+titleLabel.Size = UDim2.new(1, -40, 1, 0)
+titleLabel.Position = UDim2.new(0, 12, 0, 0)
+titleLabel.BackgroundTransparency = 1
+titleLabel.Text = "🧠 Brainrot Hunter v2.0"
+titleLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+titleLabel.Font = Enum.Font.GothamBold
+titleLabel.TextSize = 17
+titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+ 
+local closeBtn = Instance.new("TextButton", titleBar)
+closeBtn.Size = UDim2.new(0, 28, 0, 28)
+closeBtn.Position = UDim2.new(1, -34, 0, 6)
+closeBtn.BackgroundColor3 = Color3.fromRGB(220, 50, 50)
+closeBtn.Text = "✕"
+closeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+closeBtn.Font = Enum.Font.GothamBold
+closeBtn.TextSize = 14
+Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(1, 0)
+closeBtn.MouseButton1Click:Connect(function() screenGui:Destroy() end)
+ 
+-- Tab Bar
+local tabBar = Instance.new("Frame", mainFrame)
+tabBar.Size = UDim2.new(1, -20, 0, 36)
+tabBar.Position = UDim2.new(0, 10, 0, 48)
+tabBar.BackgroundColor3 = Color3.fromRGB(30, 30, 45)
+tabBar.BorderSizePixel = 0
+Instance.new("UICorner", tabBar).CornerRadius = UDim.new(0, 8)
+ 
+local function makeTab(name, label, xPos)
+    local tab = Instance.new("TextButton", tabBar)
+    tab.Size = UDim2.new(0.33, -4, 1, -8)
+    tab.Position = UDim2.new(xPos, 4, 0, 4)
+    tab.BackgroundColor3 = Color3.fromRGB(50, 50, 70)
+    tab.TextColor3 = Color3.fromRGB(200, 200, 200)
+    tab.Font = Enum.Font.GothamBold
+    tab.TextSize = 13
+    tab.Text = label
+    tab.Name = name
+    Instance.new("UICorner", tab).CornerRadius = UDim.new(0, 6)
+    return tab
+end
+ 
+local serversTab = makeTab("ServersTab", "🔍 Servers", 0)
+local brainrotTab = makeTab("BrainrotTab", "🎯 Brainrots", 0.33)
+local logsTab = makeTab("LogsTab", "📋 Logs", 0.66)
+ 
+-- Content Area
+local contentArea = Instance.new("Frame", mainFrame)
+contentArea.Size = UDim2.new(1, -20, 1, -100)
+contentArea.Position = UDim2.new(0, 10, 0, 92)
+contentArea.BackgroundTransparency = 1
+ 
+-- ===== SERVERS PAGE =====
+local serversPage = Instance.new("Frame", contentArea)
+serversPage.Size = UDim2.new(1, 0, 1, 0)
+serversPage.BackgroundTransparency = 1
+ 
+-- Brainrot search input
+local brainrotSearchFrame = Instance.new("Frame", serversPage)
+brainrotSearchFrame.Size = UDim2.new(1, 0, 0, 34)
+brainrotSearchFrame.BackgroundTransparency = 1
+ 
+local brainrotInput = Instance.new("TextBox", brainrotSearchFrame)
+brainrotInput.Size = UDim2.new(0.6, 0, 1, 0)
+brainrotInput.Position = UDim2.new(0, 0, 0, 0)
+brainrotInput.BackgroundColor3 = Color3.fromRGB(40, 40, 55)
+brainrotInput.TextColor3 = Color3.fromRGB(255,255,255)
+brainrotInput.Font = Enum.Font.Gotham
+brainrotInput.TextSize = 13
+brainrotInput.PlaceholderText = "Enter brainrot usernames (comma separated)"
+brainrotInput.Text = ""
+Instance.new("UICorner", brainrotInput).CornerRadius = UDim.new(0, 6)
+ 
+local scanBtn = Instance.new("TextButton", brainrotSearchFrame)
+scanBtn.Size = UDim2.new(0.35, 0, 1, 0)
+scanBtn.Position = UDim2.new(0.65, 0, 0, 0)
+scanBtn.BackgroundColor3 = Color3.fromRGB(70, 120, 255)
+scanBtn.TextColor3 = Color3.fromRGB(255,255,255)
+scanBtn.Font = Enum.Font.GothamBold
+scanBtn.TextSize = 13
+scanBtn.Text = "Scan Servers"
+Instance.new("UICorner", scanBtn).CornerRadius = UDim.new(0, 6)
+ 
+-- Status label
+local statusLbl = Instance.new("TextLabel", serversPage)
+statusLbl.Size = UDim2.new(1, 0, 0, 22)
+statusLbl.Position = UDim2.new(0, 0, 0, 40)
+statusLbl.BackgroundTransparency = 1
+statusLbl.Text = "Enter brainrots to search for..."
+statusLbl.TextColor3 = Color3.fromRGB(150, 200, 150)
+statusLbl.Font = Enum.Font.Gotham
+statusLbl.TextSize = 13
+statusLbl.TextXAlignment = Enum.TextXAlignment.Left
+ 
+-- Server list
+local serverScroll = Instance.new("ScrollingFrame", serversPage)
+serverScroll.Size = UDim2.new(1, 0, 1, -140)
+serverScroll.Position = UDim2.new(0, 0, 0, 66)
+serverScroll.BackgroundColor3 = Color3.fromRGB(28, 28, 40)
+serverScroll.BorderSizePixel = 0
+serverScroll.ScrollBarThickness = 6
+serverScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+serverScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+Instance.new("UICorner", serverScroll).CornerRadius = UDim.new(0, 8)
+local serverLayout = Instance.new("UIListLayout", serverScroll)
+serverLayout.Padding = UDim.new(0, 4)
+local serverPad = Instance.new("UIPadding", serverScroll)
+serverPad.PaddingTop = UDim.new(0, 6)
+serverPad.PaddingLeft = UDim.new(0, 6)
+serverPad.PaddingRight = UDim.new(0, 6)
+ 
+-- Action buttons frame
+local actionFrame = Instance.new("Frame", serversPage)
+actionFrame.Size = UDim2.new(1, 0, 0, 36)
+actionFrame.Position = UDim2.new(0, 0, 1, -36)
+actionFrame.BackgroundTransparency = 1
+ 
+local joinBtn = Instance.new("TextButton", actionFrame)
+joinBtn.Size = UDim2.new(0.48, -2, 1, 0)
+joinBtn.Position = UDim2.new(0, 0, 0, 0)
+joinBtn.BackgroundColor3 = Color3.fromRGB(50, 180, 80)
+joinBtn.TextColor3 = Color3.fromRGB(255,255,255)
+joinBtn.Font = Enum.Font.GothamBold
+joinBtn.TextSize = 14
+joinBtn.Text = "Join Server"
+Instance.new("UICorner", joinBtn).CornerRadius = UDim.new(0, 8)
+ 
+local spamBtn = Instance.new("TextButton", actionFrame)
+spamBtn.Size = UDim2.new(0.48, -2, 1, 0)
+spamBtn.Position = UDim2.new(0.52, 0, 0, 0)
+spamBtn.BackgroundColor3 = Color3.fromRGB(180, 50, 50)
+spamBtn.TextColor3 = Color3.fromRGB(255,255,255)
+spamBtn.Font = Enum.Font.GothamBold
+spamBtn.TextSize = 14
+spamBtn.Text = "Spam Join OFF"
+Instance.new("UICorner", spamBtn).CornerRadius = UDim.new(0, 8)
+ 
+-- ===== BRAINROT PAGE =====
+local brainrotPage = Instance.new("Frame", contentArea)
+brainrotPage.Size = UDim2.new(1, 0, 1, 0)
+brainrotPage.BackgroundTransparency = 1
+brainrotPage.Visible = false
+ 
+local brainrotTitle = Instance.new("TextLabel", brainrotPage)
+brainrotTitle.Size = UDim2.new(1, 0, 0, 30)
+brainrotTitle.BackgroundTransparency = 1
+brainrotTitle.Text = "🎯 Targeted Brainrots"
+brainrotTitle.TextColor3 = Color3.fromRGB(200, 200, 255)
+brainrotTitle.Font = Enum.Font.GothamBold
+brainrotTitle.TextSize = 16
+brainrotTitle.TextXAlignment = Enum.TextXAlignment.Left
+ 
+local brainrotInput2 = Instance.new("TextBox", brainrotPage)
+brainrotInput2.Size = UDim2.new(1, 0, 0, 40)
+brainrotInput2.Position = UDim2.new(0, 0, 0, 35)
+brainrotInput2.BackgroundColor3 = Color3.fromRGB(40, 40, 55)
+brainrotInput2.TextColor3 = Color3.fromRGB(255,255,255)
+brainrotInput2.Font = Enum.Font.Gotham
+brainrotInput2.TextSize = 13
+brainrotInput2.PlaceholderText = "Enter brainrot usernames (comma separated)"
+brainrotInput2.Text = ""
+Instance.new("UICorner", brainrotInput2).CornerRadius = UDim.new(0, 6)
+ 
+local addBrainrotBtn = Instance.new("TextButton", brainrotPage)
+addBrainrotBtn.Size = UDim2.new(1, 0, 0, 36)
+addBrainrotBtn.Position = UDim2.new(0, 0, 0, 80)
+addBrainrotBtn.BackgroundColor3 = Color3.fromRGB(70, 120, 255)
+addBrainrotBtn.TextColor3 = Color3.fromRGB(255,255,255)
+addBrainrotBtn.Font = Enum.Font.GothamBold
+addBrainrotBtn.TextSize = 14
+addBrainrotBtn.Text = "Add Brainrots"
+Instance.new("UICorner", addBrainrotBtn).CornerRadius = UDim.new(0, 8)
+ 
+local brainrotList = Instance.new("ScrollingFrame", brainrotPage)
+brainrotList.Size = UDim2.new(1, 0, 1, -126)
+brainrotList.Position = UDim2.new(0, 0, 0, 121)
+brainrotList.BackgroundColor3 = Color3.fromRGB(28, 28, 40)
+brainrotList.BorderSizePixel = 0
+brainrotList.ScrollBarThickness = 6
+brainrotList.AutomaticCanvasSize = Enum.AutomaticSize.Y
+brainrotList.CanvasSize = UDim2.new(0, 0, 0, 0)
+Instance.new("UICorner", brainrotList).CornerRadius = UDim.new(0, 8)
+local brainrotLayout = Instance.new("UIListLayout", brainrotList)
+brainrotLayout.Padding = UDim.new(0, 4)
+local brainrotPad = Instance.new("UIPadding", brainrotList)
+brainrotPad.PaddingTop = UDim.new(0, 6)
+brainrotPad.PaddingLeft = UDim.new(0, 6)
+brainrotPad.PaddingRight = UDim.new(0, 6)
+ 
+-- ===== LOGS PAGE =====
+local logsPage = Instance.new("Frame", contentArea)
+logsPage.Size = UDim2.new(1, 0, 1, 0)
+logsPage.BackgroundTransparency = 1
+logsPage.Visible = false
+ 
+local logsTitle = Instance.new("TextLabel", logsPage)
+logsTitle.Size = UDim2.new(1, 0, 0, 28)
+logsTitle.BackgroundTransparency = 1
+logsTitle.Text = "📋 Brainrot Detection Logs"
+logsTitle.TextColor3 = Color3.fromRGB(200, 200, 255)
+logsTitle.Font = Enum.Font.GothamBold
+logsTitle.TextSize = 15
+logsTitle.TextXAlignment = Enum.TextXAlignment.Left
+ 
+local logsScroll = Instance.new("ScrollingFrame", logsPage)
+logsScroll.Size = UDim2.new(1, 0, 1, -34)
+logsScroll.Position = UDim2.new(0, 0, 0, 32)
+logsScroll.BackgroundColor3 = Color3.fromRGB(18, 18, 28)
+logsScroll.BorderSizePixel = 0
+logsScroll.ScrollBarThickness = 6
+logsScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+logsScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+Instance.new("UICorner", logsScroll).CornerRadius = UDim.new(0, 8)
+local logsLayout = Instance.new("UIListLayout", logsScroll)
+logsLayout.Padding = UDim.new(0, 2)
+local logsPad = Instance.new("UIPadding", logsScroll)
+logsPad.PaddingTop = UDim.new(0, 6)
+logsPad.PaddingLeft = UDim.new(0, 8)
+logsPad.PaddingRight = UDim.new(0, 8)
+ 
+-- ===== TAB SWITCHING =====
+local pages = {ServersTab = serversPage, BrainrotTab = brainrotPage, LogsTab = logsPage}
+local tabs = {serversTab, brainrotTab, logsTab}
+ 
+local function switchTab(tabName)
+    currentTab = tabName
+    for _, t in pairs(tabs) do
+        t.BackgroundColor3 = Color3.fromRGB(50, 50, 70)
+        t.TextColor3 = Color3.fromRGB(180, 180, 180)
+    end
+    for name, page in pairs(pages) do
+        page.Visible = (name == tabName)
+    end
+    if tabName == "ServersTab" then
+        serversTab.BackgroundColor3 = Color3.fromRGB(70, 120, 255)
+        serversTab.TextColor3 = Color3.fromRGB(255, 255, 255)
+    elseif tabName == "BrainrotTab" then
+        brainrotTab.BackgroundColor3 = Color3.fromRGB(70, 120, 255)
+        brainrotTab.TextColor3 = Color3.fromRGB(255, 255, 255)
+    elseif tabName == "LogsTab" then
+        logsTab.BackgroundColor3 = Color3.fromRGB(70, 120, 255)
+        logsTab.TextColor3 = Color3.fromRGB(255, 255, 255)
+    end
+end
+ 
+serversTab.MouseButton1Click:Connect(function() switchTab("ServersTab") end)
+brainrotTab.MouseButton1Click:Connect(function() switchTab("BrainrotTab") end)
+logsTab.MouseButton1Click:Connect(function() switchTab("LogsTab") end)
+switchTab("ServersTab")
+ 
+-- ===== DRAGGABLE =====
+local dragging, dragInput, dragStart, startPos
+titleBar.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 then
+        dragging = true
+        dragStart = input.Position
+        startPos = mainFrame.Position
+        input.Changed:Connect(function()
+            if input.UserInputState == Enum.UserInputState.End then dragging = false end
+        end)
+    end
+end)
+titleBar.InputChanged:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseMovement then dragInput = input end
+end)
+UserInputService.InputChanged:Connect(function(input)
+    if input == dragInput and dragging then
+        local delta = input.Position - dragStart
+        mainFrame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+    end
+end)
+ 
+-- ===== LOG FUNCTION =====
+local function addLog(message, color)
+    table.insert(logs, {msg = message, color = color or Color3.fromRGB(200, 200, 200), time = os.time()})
+    local entry = Instance.new("TextLabel", logsScroll)
+    entry.Size = UDim2.new(1, 0, 0, 18)
+    entry.BackgroundTransparency = 1
+    entry.Text = os.date("[%H:%M:%S] ", logs[#logs].time) .. message
+    entry.TextColor3 = color or Color3.fromRGB(200, 200, 200)
+    entry.Font = Enum.Font.Code
+    entry.TextSize = 12
+    entry.TextXAlignment = Enum.TextXAlignment.Left
+    entry.TextWrapped = true
+end
+ 
+-- ===== UPDATE BRAINROT LIST =====
+local function updateBrainrotList()
+    for _, child in pairs(brainrotList:GetChildren()) do
+        if child:IsA("TextLabel") then child:Destroy() end
+    end
+ 
+    if #brainrotTargets == 0 then
+        local emptyLabel = Instance.new("TextLabel", brainrotList)
+        emptyLabel.Size = UDim2.new(1, 0, 0, 30)
+        emptyLabel.BackgroundTransparency = 1
+        emptyLabel.Text = "No brainrots added yet"
+        emptyLabel.TextColor3 = Color3.fromRGB(150, 150, 150)
+        emptyLabel.Font = Enum.Font.Gotham
+        emptyLabel.TextSize = 13
+        return
+    end
+ 
+    for i, brainrot in ipairs(brainrotTargets) do
+        local entry = Instance.new("TextLabel", brainrotList)
+        entry.Size = UDim2.new(1, 0, 0, 28)
+        entry.BackgroundColor3 = Color3.fromRGB(40, 40, 55)
+        entry.TextColor3 = Color3.fromRGB(255, 150, 150)
+        entry.Font = Enum.Font.GothamBold
+        entry.TextSize = 13
+        entry.Text = "🧠 " .. brainrot
+        entry.TextXAlignment = Enum.TextXAlignment.Left
+        Instance.new("UICorner", entry).CornerRadius = UDim.new(0, 6)
+ 
+        local padding = Instance.new("UIPadding", entry)
+        padding.PaddingLeft = UDim.new(0, 10)
+    end
+end
+ 
+-- ===== ADD BRAINROT FUNCTION =====
+local function addBrainrot()
+    local inputText = brainrotInput2.Text
+    if inputText == "" then return end
+ 
+    local usernames = {}
+    for username in string.gmatch(inputText, "[^,%s]+") do
+        username = username:gsub("^%s*(.-)%s*$", "%1")
+        if username ~= "" and not table.find(brainrotTargets, username) then
+            table.insert(brainrotTargets, username)
+            table.insert(usernames, username)
+        end
+    end
+ 
+    if #usernames > 0 then
+        addLog("Added brainrots: " .. table.concat(usernames, ", "), Color3.fromRGB(255, 150, 150))
+        updateBrainrotList()
+        brainrotInput2.Text = ""
+    end
+end
+ 
+addBrainrotBtn.MouseButton1Click:Connect(addBrainrot)
+ 
+-- ===== SCAN SERVERS FOR BRAINROTS =====
+local function scanServersForBrainrots()
+    local inputText = brainrotInput.Text
+    if inputText == "" and #brainrotTargets == 0 then
+        statusLbl.Text = "⚠ Enter brainrots to search!"
+        statusLbl.TextColor3 = Color3.fromRGB(255, 150, 50)
+        return
+    end
+ 
+    -- Add brainrots from input if provided
+    if inputText ~= "" then
+        for username in string.gmatch(inputText, "[^,%s]+") do
+            username = username:gsub("^%s*(.-)%s*$", "%1")
+            if username ~= "" and not table.find(brainrotTargets, username) then
+                table.insert(brainrotTargets, username)
+            end
+        end
+    end
+ 
+    if #brainrotTargets == 0 then
+        statusLbl.Text = "⚠ No brainrots to search!"
+        statusLbl.TextColor3 = Color3.fromRGB(255, 150, 50)
+        return
+    end
+ 
+    statusLbl.Text = "🔍 Scanning servers for brainrots..."
+    statusLbl.TextColor3 = Color3.fromRGB(255, 200, 80)
+ 
+    -- Clear server list
+    for _, child in pairs(serverScroll:GetChildren()) do
+        if child:IsA("TextButton") then child:Destroy() end
+    end
+ 
+    local foundServers = {}
+    local cursor = ""
+    local attempts = 0
+ 
+    while attempts < 3 do
+        local ok, result = pcall(function()
+            local url = API_BASE .. GAME_ID .. "/servers/Public?limit=100"
+            if cursor ~= "" then url = url .. "&cursor=" .. cursor end
+            return HttpService:JSONDecode(HttpService:GetAsync(url, true))
+        end)
+ 
+        if ok and result and result.data then
+            for _, server in ipairs(result.data) do
+                -- Get server player list
+                local serverPlayers = {}
+                local playerOk, playerResult = pcall(function()
+                    local playerUrl = PLAYERS_API .. GAME_ID .. "&startindex=0&serverId=" .. server.id
+                    return HttpService:JSONDecode(HttpService:GetAsync(playerUrl, true))
+                end)
+ 
+                if playerOk and playerResult and playerResult.CurrentPlayers then
+                    serverPlayers = playerResult.CurrentPlayers
+                end
+ 
+                -- Check for brainrots
+                local foundBrainrots = {}
+                for _, playerData in ipairs(serverPlayers) do
+                    local playerName = tostring(playerData.Username or "")
+                    for _, brainrot in ipairs(brainrotTargets) do
+                        if string.find(string.lower(playerName), string.lower(brainrot)) then
+                            table.insert(foundBrainrots, playerName)
+                        end
+                    end
+                end
+ 
+                if #foundBrainrots > 0 then
+                    table.insert(foundServers, {
+                        id = server.id,
+                        players = server.playing,
+                        maxPlayers = server.maxPlayers,
+                        fps = math.floor(server.fps or 0),
+                        ping = math.floor(server.ping or 0),
+                        brainrots = foundBrainrots
+                    })
+                end
+            end
+ 
+            if result.nextPageCursor and result.nextPageCursor ~= "" then
+                cursor = result.nextPageCursor
+            else
+                break
+            end
+        else
+            attempts += 1
+            task.wait(2)
+        end
+    end
+ 
+    if #foundServers == 0 then
+        statusLbl.Text = "❌ No servers with brainrots found"
+        statusLbl.TextColor3 = Color3.fromRGB(255, 100, 100)
+        addLog("No servers found with targeted brainrots", Color3.fromRGB(255, 120, 120))
+        return
+    end
+ 
+    statusLbl.Text = "✅ Found " .. #foundServers .. " servers with brainrots"
+    statusLbl.TextColor3 = Color3.fromRGB(100, 220, 100)
+ 
+    addLog("Found " .. #foundServers .. " servers with brainrots", Color3.fromRGB(100, 220, 100))
+ 
+    -- Display servers
+    for i, server in ipairs(foundServers) do
+        local pingEmoji = server.ping < 50 and "🟢" or server.ping < 120 and "🟡" or "🔴"
+        local fpsEmoji = server.fps >= 30 and "🟢" or "🔴"
+        local brainrotCount = #server.brainrots
+ 
+        local btn = Instance.new("TextButton", serverScroll)
+        btn.Size = UDim2.new(1, 0, 0, 70)
+        btn.BackgroundColor3 = Color3.fromRGB(35, 35, 52)
+        btn.TextColor3 = Color3.fromRGB(220, 220, 220)
+        btn.Font = Enum.Font.Gotham
+        btn.TextSize = 11
+        btn.TextWrapped = true
+        btn.TextXAlignment = Enum.TextXAlignment.Left
+        btn.Text = "  [" .. i .. "] Players: " .. server.players .. "/" .. server.maxPlayers ..
+            "   " .. fpsEmoji .. " FPS: " .. server.fps ..
+            "   " .. pingEmoji .. " Ping: " .. server.ping ..
+            "\n  🧠 Brainrots: " .. brainrotCount .. " (" .. table.concat(server.brainrots, ", ") .. ")" ..
+            "\n  ID: " .. server.id
+        Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
+ 
+        local padding = Instance.new("UIPadding", btn)
+        padding.PaddingLeft = UDim.new(0, 10)
+        padding.PaddingTop = UDim.new(0, 5)
+ 
+        btn.MouseButton1Click:Connect(function()
+            selectedServerId = server.id
+            for _, b in pairs(serverScroll:GetChildren()) do
+                if b:IsA("TextButton") then b.BackgroundColor3 = Color3.fromRGB(35, 35, 52) end
+            end
+            btn.BackgroundColor3 = Color3.fromRGB(60, 100, 200)
+            statusLbl.Text = "✔ Selected server " .. i .. " (" .. brainrotCount .. " brainrots)"
+            statusLbl.TextColor3 = Color3.fromRGB(100, 180, 255)
+            addLog("Selected server [" .. i .. "] with " .. brainrotCount .. " brainrots: " .. table.concat(server.brainrots, ", "), Color3.fromRGB(100, 180, 255))
+        end)
+ 
+        if i == 1 then
+            selectedServerId = server.id
+            btn.BackgroundColor3 = Color3.fromRGB(60, 100, 200)
+        end
+    end
+end
+ 
+scanBtn.MouseButton1Click:Connect(scanServersForBrainrots)
+ 
+-- ===== JOIN SERVER =====
+joinBtn.MouseButton1Click:Connect(function()
+    if not selectedServerId then
+        statusLbl.Text = "⚠ No server selected!"
+        statusLbl.TextColor3 = Color3.fromRGB(255, 150, 50)
+        return
+    end
+    statusLbl.Text = "🚀 Joining server..."
+    statusLbl.TextColor3 = Color3.fromRGB(80, 200, 255)
+    addLog("Joining server ID: " .. selectedServerId, Color3.fromRGB(80, 200, 255))
+ 
+    local teleportOptions = Instance.new("TeleportOptions")
+    teleportOptions.ServerInstanceId = selectedServerId
+    TeleportService:TeleportAsync(GAME_ID, {player}, teleportOptions)
+end)
+ 
+-- ===== SPAM JOIN FUNCTION =====
+local function toggleSpamJoin()
+    if isSpamming then
+        -- Stop spamming
+        isSpamming = false
+        if spamConnection then
+            spamConnection:Disconnect()
+            spamConnection = nil
+        end
+        spamBtn.Text = "Spam Join OFF"
+        spamBtn.BackgroundColor3 = Color3.fromRGB(180, 50, 50)
+        statusLbl.Text = "Spam join stopped"
+        statusLbl.TextColor3 = Color3.fromRGB(255, 150, 50)
+        addLog("Stopped spam joining", Color3.fromRGB(255, 150, 50))
+    else
+        if not selectedServerId then
+            statusLbl.Text = "⚠ Select a server first!"
+            statusLbl.TextColor3 = Color3.fromRGB(255, 150, 50)
+            return
+        end
+ 
+        -- Start spamming
+        isSpamming = true
+        spamBtn.Text = "Spam Join ON"
+        spamBtn.BackgroundColor3 = Color3.fromRGB(50, 180, 80)
+        statusLbl.Text = "Spam joining server..."
+        statusLbl.TextColor3 = Color3.fromRGB(100, 220, 100)
+        addLog("Started spam joining server ID: " .. selectedServerId, Color3.fromRGB(100, 220, 100))
+ 
+        spamConnection = RunService.Heartbeat:Connect(function()
+            if isSpamming then
+                local teleportOptions = Instance.new("TeleportOptions")
+                teleportOptions.ServerInstanceId = selectedServerId
+                TeleportService:TeleportAsync(GAME_ID, {player}, teleportOptions)
+                task.wait(2) -- Wait before next attempt
+            end
+        end)
+    end
+end
+ 
+spamBtn.MouseButton1Click:Connect(toggleSpamJoin)
+ 
+-- ===== INITIALIZE =====
+updateBrainrotList()
+addLog("Brainrot Hunter initialized", Color3.fromRGB(100, 255, 100))
+addLog("Enter brainrot usernames and click 'Scan Servers'", Color3.fromRGB(200, 200, 255))
